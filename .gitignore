@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Generated sample (rebuild from the Board Report page)
+outputs/board_report_sample.pdf
+
+# Editor / OS clutter
+~$*
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Secrets (e.g. a future Anthropic API key for the assistant)
+.streamlit/secrets.toml
+.env
