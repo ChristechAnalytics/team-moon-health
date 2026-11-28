@@ -5,11 +5,21 @@
 ## Run it
 
 ```bash
-pip install pandas matplotlib scipy scikit-learn streamlit plotly fpdf2
-python src/explore.py          # first-pass analysis  -> outputs/findings_exploration.md
-python src/models.py           # models               -> outputs/findings_models.md, outputs/powerbi/*.csv
-streamlit run app/Home.py      # platform             -> http://localhost:8501
+pip install -r requirements.txt
+python src/explore.py               # first-pass analysis  -> outputs/findings_exploration.md
+python src/models.py                # models               -> outputs/findings_models.md, outputs/powerbi/*.csv
+python -m streamlit run app/Home.py # platform             -> http://localhost:8501
 ```
+
+Tested on a clean install of Python 3.13 and on Python 3.14.
+
+## Deploy (Streamlit Community Cloud)
+
+1. Push this repository to GitHub. A private repository is fine.
+2. At share.streamlit.io, choose **Create app**, select the repository, branch `main`, and main file `app/Home.py`.
+3. Under Advanced settings, choose Python 3.13, then deploy.
+
+The model outputs in `outputs/` are committed, so the cloud app doesn't need to run `src/models.py`.
 
 Run `src/models.py` before the app. The app reads its outputs.
 
