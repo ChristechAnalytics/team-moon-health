@@ -330,7 +330,7 @@ def headline_findings() -> list[tuple[str, str]]:
         ("Workforce capacity separates the systems that recovered",
          f"Countries with more doctors + nurses per 1,000 recovered more of their backlog (Spearman rho = {rho:.2f}, n = 32). "
          f"UK vacancy rate 2024: {uk_v:.1f}% vs EU {eu_v:.1f}%. Association, not proven cause."),
-        ("Length of stay and readmissions lock up capacity, supplies and waste",
+        ("Length of stay and readmissions lock up capacity",
          f"Bringing above-median regions to their income-group median would release {rel_pct:.1f}% of occupied bed-days "
          f"({ex.releasable_bed_days_m.sum():.0f}M per year, excluding Japan, South Korea and China, whose long stays partly "
          f"reflect long-term care) - room for ~{ex.extra_patients_k.sum() / 1e3:.0f}M more patients without new beds."),

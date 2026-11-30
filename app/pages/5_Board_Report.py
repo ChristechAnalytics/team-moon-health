@@ -262,7 +262,7 @@ def all_countries_sections(pdf, c):
         "Release capacity before adding beds: target regions above their income-group median on length of stay and "
         "readmissions, starting with " + ", ".join(top.index[:3]) + ".",
         "Put workforce first in elective recovery: systems with more doctors and nurses per 1,000 recovered more of their "
-        "backlog. The UK should make vacancy reduction the core of its backlog plan.",
+        "backlog. Test a staff-led plan to cut UK waits, and track vacancies, burnout and waits together.",
         "Keep watching emergency care: no region has recovered 90% of its ED 4-hour shock; use the CSI as a quarterly "
         "early-warning measure.",
         "Plan for rising chronic disease: cardiovascular and diabetes prevalence are rising in every WHO region; low-income "
