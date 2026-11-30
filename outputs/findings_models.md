@@ -255,32 +255,31 @@ With 32 countries, |rho| above ~0.35 is needed for p < 0.05; treat these as asso
 
 ## E. Waste and capacity lens (Post-Pandemic, 2023-2024)
 
-Method (per region): occupied bed-days/yr = beds_per_1000 x population/1000 x 365 x occupancy. Peer benchmark = MEDIAN region in the same income group (conservative: only above-median regions have a gap, and they are brought to the middle, not the best). LOS gap share = max(0, LOS - benchmark LOS) / LOS; releasable bed-days = occupied bed-days x LOS gap share. Extra patients = releasable bed-days / benchmark LOS. Avoidable readmissions = max(0, readmission % - benchmark %) x admissions, where admissions = occupied bed-days / LOS; their bed-days = x LOS. Hazardous waste avoided = releasable bed-days x waste factor.
+Method (per region): occupied bed-days/yr = beds_per_1000 x population/1000 x 365 x occupancy. Peer benchmark = MEDIAN region in the same income group (conservative: only above-median regions have a gap, and they are brought to the middle, not the best). LOS gap share = max(0, LOS - benchmark LOS) / LOS; releasable bed-days = occupied bed-days x LOS gap share. Extra patients = releasable bed-days / benchmark LOS. Avoidable readmissions = max(0, readmission % - benchmark %) x admissions, where admissions = occupied bed-days / LOS; their bed-days = x LOS. No waste total is estimated: WHO hazardous-waste rates differ by country income level.
 
 Assumptions (external, not from the dataset):
 - general_bed_occupancy = 0.85: Assumed general & acute bed occupancy (common planning level); not in dataset
-- hazardous_waste_kg_per_bed_day = 0.5: WHO fact sheet 'Health-care waste' (2018): high-income countries generate on average up to 0.5 kg hazardous waste per hospital bed per day
 - Benchmark LOS treats all bed-days as acute; where long-term care sits in hospital beds (e.g. Japan, South Korea in reality) the gap is overstated.
 
-All 32 countries, per year: 1361M of 4384M occupied bed-days (31.0%) releasable -> capacity for ~237.4M more patients, 6.9M avoidable readmissions, ~680k t hazardous waste avoided (upper-bound factor).
+All 32 countries, per year: 1361M of 4384M occupied bed-days (31.0%) releasable -> capacity for ~237.4M more patients, 6.9M avoidable readmissions.
 
 Top 12 countries by releasable bed-days (per year):
 
 ```
-                     income_group  occupied_bed_days_m  releasable_bed_days_m  extra_patients_k  avoidable_readmissions_k  hazardous_waste_t  releasable_pct  releasable_bed_days_per_1000_pop
-country_name                                                                                                                                                                                  
-China         Upper middle income               1766.1                  875.4          169363.3                    5363.7           437698.4            49.6                             620.5
-Japan                 High income                482.7                  267.2           36571.8                      77.6           133601.5            55.4                            2146.2
-South Korea           High income                186.8                  113.4           15526.5                     200.7            56720.1            60.7                            2194.2
-Germany               High income                186.0                   33.8            4623.3                     102.8            16889.7            18.2                             405.5
-France                High income                118.9                   21.0            2879.5                      68.5            10519.1            17.7                             307.6
-India         Lower middle income                667.6                   17.5            3279.0                      55.2             8750.9             2.6                              12.2
-Italy                 High income                 52.1                    6.5             891.4                     123.5             3256.4            12.5                             110.4
-Spain                 High income                 41.5                    5.8             796.4                       8.6             2909.4            14.0                             120.2
-Brazil        Upper middle income                133.9                    5.8            1112.6                     263.0             2875.3             4.3                              27.2
-Kenya         Lower middle income                 23.5                    3.9             735.1                       9.3             1961.9            16.7                              71.0
-Austria               High income                 20.4                    2.3             321.3                       7.9             1173.9            11.5                             258.0
-Switzerland           High income                 11.9                    1.6             219.2                      10.1              800.9            13.5                             180.0
+                     income_group  occupied_bed_days_m  releasable_bed_days_m  extra_patients_k  avoidable_readmissions_k  releasable_pct  releasable_bed_days_per_1000_pop
+country_name                                                                                                                                                               
+China         Upper middle income               1766.1                  875.4          169363.3                    5363.7            49.6                             620.5
+Japan                 High income                482.7                  267.2           36571.8                      77.6            55.4                            2146.2
+South Korea           High income                186.8                  113.4           15526.5                     200.7            60.7                            2194.2
+Germany               High income                186.0                   33.8            4623.3                     102.8            18.2                             405.5
+France                High income                118.9                   21.0            2879.5                      68.5            17.7                             307.6
+India         Lower middle income                667.6                   17.5            3279.0                      55.2             2.6                              12.2
+Italy                 High income                 52.1                    6.5             891.4                     123.5            12.5                             110.4
+Spain                 High income                 41.5                    5.8             796.4                       8.6            14.0                             120.2
+Brazil        Upper middle income                133.9                    5.8            1112.6                     263.0             4.3                              27.2
+Kenya         Lower middle income                 23.5                    3.9             735.1                       9.3            16.7                              71.0
+Austria               High income                 20.4                    2.3             321.3                       7.9            11.5                             258.0
+Switzerland           High income                 11.9                    1.6             219.2                      10.1            13.5                             180.0
 ```
 
 Top 12 by releasable bed-days per 1,000 population (size-neutral comparison):
@@ -304,6 +303,6 @@ Brazil        Upper middle income             4.3                              2
 
 Countries with at least one region above its income-group median: 32 of 32.
 
-Concentration: Japan, South Korea, China hold 92% of releasable bed-days (very long stays + high bed counts, which in reality partly reflect long-term care in hospital beds). Excluding them: 105M of 1949M bed-days (5.4%) -> ~15.9M more patients, 1.29M avoidable readmissions, ~52k t hazardous waste.
+Concentration: Japan, South Korea, China hold 92% of releasable bed-days (very long stays + high bed counts, which in reality partly reflect long-term care in hospital beds). Excluding them: 105M of 1949M bed-days (5.4%) -> ~15.9M more patients, 1.29M avoidable readmissions.
 
-United Kingdom: 0.69M releasable bed-days/yr (1.4% of occupied), ~94k extra patients, 32k avoidable readmissions, ~345 t hazardous waste.
+United Kingdom: 0.69M releasable bed-days/yr (1.4% of occupied), ~94k extra patients, 32k avoidable readmissions.

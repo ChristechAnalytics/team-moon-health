@@ -95,8 +95,56 @@ def group_mean(df, metric, by, years):
     return cm.groupby([by, "year"])[metric].mean().unstack()
 
 
+def uk_eu(df, metric, by):
+    """UK value and equal-weight mean of the EU member countries."""
+    cm = df.groupby(["country_name", "is_eu_member"] + by)[metric].mean().reset_index()
+    uk, eu = cm[cm.country_name == "United Kingdom"], cm[cm.is_eu_member]
+    if not by:
+        return uk[metric].iloc[0], eu[metric].mean()
+    return uk.set_index(by)[metric], eu.groupby(by)[metric].mean()
+
+
+def brief_numbers() -> dict:
+    """Numbers the brief asks for that are not in the model outputs. Same definitions as src/explore.py."""
+    p, w = core.perf_full(), core.workforce_full()
+    n = {}
+    # respiratory illness: first quarter back within the 2018-19 quarter-to-quarter range of the pre-pandemic mean
+    q = (p.groupby(["country_name", "date_id", "year_quarter", "year", "pandemic_phase"]).respiratory_illness_pct.mean()
+         .groupby(["date_id", "year_quarter", "year", "pandemic_phase"]).mean().reset_index().sort_values("date_id"))
+    v = q.respiratory_illness_pct
+    n["resp_base"] = v[q.pandemic_phase == "Pre-Pandemic"].mean()
+    n["resp_band"] = v[q.year <= 2019].max() - v[q.year <= 2019].min()
+    n["resp_peak"], n["resp_peak_q"] = v.max(), q.loc[v.idxmax(), "year_quarter"]
+    back = q[(q.date_id > 10) & ((v - n["resp_base"]).abs() <= n["resp_band"])]
+    n["resp_back"] = back.year_quarter.iloc[0] if len(back) else None
+    # elective waits, 2019 vs 2021
+    ew = p[p.year.isin([2019, 2021])].groupby(["country_name", "year"]).elective_wait_weeks.mean().unstack()
+    ch = ew[2021] - ew[2019]
+    n["ew"] = (ew[2019].mean(), ew[2021].mean(), ch.median(), ch.min(), ch.max())
+    n["ew_rose"] = int((ch > 0).sum())
+    n["ew_1wk"], n["ew_2wk"] = (int(((ch - ch.median()).abs() <= k).sum()) for k in (1, 2))
+    n["uk_wait"], n["eu_wait"] = uk_eu(p, "elective_wait_weeks", ["year"])
+    # spending
+    n["uk_spend_all"], n["eu_spend_all"] = uk_eu(p, "health_spend_per_capita_usd", [])
+    n["uk_spend"], n["eu_spend"] = uk_eu(p, "health_spend_per_capita_usd", ["year"])
+    cs = p[p.is_eu_member | (p.country_name == "United Kingdom")].groupby("country_name").health_spend_per_capita_usd.mean()
+    n["spend_rank"], n["spend_n"] = int(cs.rank(ascending=False)["United Kingdom"]), len(cs)
+    # workforce
+    n["burnout"] = (w.groupby(["country_name", "survey_year"]).burnout_index.mean().groupby("survey_year").mean())
+    n["uk_vac"], n["eu_vac"] = uk_eu(w, "vacancy_rate_pct", ["survey_year"])
+    n["r"] = w.vacancy_rate_pct.corr(w.burnout_index)
+    n["slope"] = w.vacancy_rate_pct.cov(w.burnout_index) / w.vacancy_rate_pct.var()
+    dm = w[["vacancy_rate_pct", "burnout_index"]] - w.groupby("country_id")[["vacancy_rate_pct", "burnout_index"]].transform("mean")
+    n["r_within"] = dm.vacancy_rate_pct.corr(dm.burnout_index)
+    b = (w[w.income_group == "High income"].groupby(["country_name", "survey_year"]).burnout_index.mean().unstack())
+    fall = b[2024] - b[2022]
+    n["uk_fall"], n["hic_fall"] = fall["United Kingdom"], fall.drop("United Kingdom")
+    return n
+
+
 def all_countries_sections(pdf, c):
     p = core.perf_full()
+    n = brief_numbers()
     phase = p.groupby(["country_id", "pandemic_phase"]).csi.mean().groupby("pandemic_phase").mean()
     icu = p.groupby(["country_id", "pandemic_phase"]).icu_occupancy_pct.mean().groupby("pandemic_phase").mean()
     most, least = c.sort_values("post_rank"), c.sort_values("post_rank", ascending=False)
@@ -108,8 +156,13 @@ def all_countries_sections(pdf, c):
              f"{icu['Pre-Pandemic']:.1f}% to {icu['Acute Pandemic']:.1f}%. Most strained after the pandemic: "
              + ", ".join(f"{n} ({most.loc[n, 'Post-Pandemic']:+.2f})" for n in most.index[:5])
              + ". Least strained: " + ", ".join(least.index[:5]) + ".")
+    pdf.para(f"Recorded respiratory illness averaged {n['resp_base']:.2f}% before the pandemic and peaked at "
+             f"{n['resp_peak']:.2f}% in {n['resp_peak_q']}. "
+             + (f"It first returned to its earlier level in {n['resp_back']}" if n["resp_back"] else
+                "It did not return to its earlier level")
+             + f" (within {n['resp_band']:.2f} percentage points of the pre-pandemic average, the 2018-19 range).")
     pdf.figure(core.FIGS / "11_csi_heatmap.png", "Figure 1. Capacity Strain Index by country and phase.", w=150)
-    pdf.figure(core.FIGS / "01_icu_shock_by_country.png", "Figure 2. ICU occupancy, Pre-Pandemic vs Acute Pandemic, by country.", w=160)
+    pdf.figure(core.FIGS / "01_icu_shock_by_country.png", "Figure 2. Change in ICU occupancy, Pre-Pandemic to Acute Pandemic, by country.", w=160)
     pdf.figure(core.FIGS / "02_ed_and_respiratory_trend.png", "Figure 3. ED 4-hour performance and respiratory illness, country mean.")
 
     pdf.add_page(); pdf.h1("2. Pandemic recovery: who cleared the backlog")
@@ -122,11 +175,46 @@ def all_countries_sections(pdf, c):
              + (f"Not recovered: {', '.join(not_rec)}. " if not_rec else "")
              + f"Case study, United Kingdom: {c.loc['United Kingdom', 'elective_recovery_pct']:.0f}% of its elective-wait "
              f"shock recovered by 2024, against {nd.min():.0f}-{nd.max():.0f}% in the Nordics and Germany.")
+    w19, w21, med, lo, hi = n["ew"]
+    pdf.para(f"Average elective waits rose from {w19:.1f} weeks in 2019 to {w21:.1f} in 2021. Waits rose in {n['ew_rose']} of "
+             f"{len(c)} countries, but not by a similar amount: the rise ranged from {lo:.1f} to {hi:.1f} weeks (median "
+             f"{med:.1f}). {n['ew_1wk']} countries were within 1 week of the median rise and {n['ew_2wk']} within 2 weeks.")
+    pdf.para(f"UK waits were {n['uk_wait'][2019]:.1f} weeks in 2019, below the EU average of {n['eu_wait'][2019]:.1f}. By 2024 "
+             f"they were {n['uk_wait'][2024]:.1f} weeks ({n['uk_wait'][2024] - n['uk_wait'][2019]:+.1f}), above the EU average of "
+             f"{n['eu_wait'][2024]:.1f}. Figure 6 shows each year.")
     pdf.figure(core.FIGS / "12_recovery_scatter.png", "Figure 4. Elective backlog shock vs recovery by region (UK circled).", w=150)
     pdf.figure(core.FIGS / "03_elective_nordics_germany.png", "Figure 5. Elective waits from 2021, Nordics and Germany.", w=140)
     pdf.figure(core.FIGS / "04_elective_uk_vs_eu.png", "Figure 6. Elective waits, UK vs EU average.", w=140)
 
-    pdf.add_page(); pdf.h1("3. Resource efficiency and drivers")
+    pdf.add_page(); pdf.h1("3. Health spending and workforce")
+    hic = n["hic_fall"]
+    pdf.h2("Health spending: UK and EU")
+    pdf.para(f"Across 2018-2024, UK health spending averaged ${n['uk_spend_all']:,.0f} per person a year, against "
+             f"${n['eu_spend_all']:,.0f} across {n['spend_n'] - 1} EU countries "
+             f"({100 * (n['uk_spend_all'] / n['eu_spend_all'] - 1):+.1f}%). The UK ranks {n['spend_rank']} of {n['spend_n']} "
+             f"(1 = highest). The gap grew from ${n['eu_spend'][2018] - n['uk_spend'][2018]:,.0f} in 2018 to "
+             f"${n['eu_spend'][2024] - n['uk_spend'][2024]:,.0f} in 2024.")
+    pdf.h2("Burnout and staff vacancies")
+    pdf.para(f"Average staff burnout peaked in {n['burnout'].idxmax()} at {n['burnout'].max():.1f} (0-100 index). From 2022 to "
+             f"2024 it changed by {n['uk_fall']:+.1f} points in the UK, against an average of {hic.mean():+.1f} in the other "
+             f"{len(hic)} high-income countries (range {hic.min():+.1f} to {hic.max():+.1f}). UK vacancies were "
+             f"{n['uk_vac'][2024]:.1f}% in 2024, against an EU average of {n['eu_vac'][2024]:.1f}%.")
+    pdf.para(f"Across all {len(core.workforce_full()):,} region-years, higher vacancy rates went with higher burnout "
+             f"(Pearson r = {n['r']:.2f}). Each extra percentage point of vacancies was associated with {n['slope']:.2f} more "
+             f"burnout points. After removing differences between countries' averages, r = {n['r_within']:.2f}. This is "
+             "association, not proof of cause.")
+    pdf.set_font("Helvetica", "", 8.5); pdf.set_fill_color(255)
+    with pdf.table(col_widths=(18, 32, 32, 32, 32, 34), line_height=5, first_row_as_headings=True, text_align="CENTER") as tbl:
+        tbl.row(["Year", "UK spend, USD per person", "EU spend, USD per person", "UK vacancy rate", "EU vacancy rate",
+                 "Burnout index, all countries"])
+        for y in n["uk_spend"].index:
+            tbl.row([str(y), f"{n['uk_spend'][y]:,.0f}", f"{n['eu_spend'][y]:,.0f}", f"{n['uk_vac'][y]:.1f}%",
+                     f"{n['eu_vac'][y]:.1f}%", f"{n['burnout'][y]:.1f}"])
+    pdf.ln(1); pdf.set_font("Helvetica", "I", 8)
+    pdf.multi_cell(0, 4.5, t("Table 1. Spending, vacancies and burnout by year. " + core.FOOTER)); pdf.ln(2)
+    pdf.figure(core.FIGS / "05_vacancy_vs_burnout.png", "Figure 7. Vacancy rate vs burnout, all region-years.", w=115)
+
+    pdf.add_page(); pdf.h1("4. Resource efficiency and drivers")
     eff = c.sort_values("efficiency_residual", ascending=False)
     frontier = c[c.dea_score >= 0.999].index.tolist()
     pdf.para("Most efficient relative to spend and workforce (regression residual, 2023-24): "
@@ -135,11 +223,10 @@ def all_countries_sections(pdf, c):
              + (f"On the DEA efficient frontier in every region: {', '.join(frontier)}. " if frontier else "")
              + "Length of stay is structural (beds per 1,000 is the dominant driver); elective waits follow "
              "the pandemic timeline; workforce supply is the factor most associated with recovery.")
-    pdf.figure(core.FIGS / "13_efficiency_spend_vs_outcome.png", "Figure 7. Outcomes vs spending, Post-Pandemic.", w=160)
-    pdf.figure(core.FIGS / "14_drivers_coefficients.png", "Figure 8. Drivers of elective waits and length of stay (standardised).", w=160)
-    pdf.figure(core.FIGS / "05_vacancy_vs_burnout.png", "Figure 9. Vacancy rate vs burnout, all region-years.", w=130)
+    pdf.figure(core.FIGS / "13_efficiency_spend_vs_outcome.png", "Figure 8. Outcomes vs spending, Post-Pandemic.", w=160)
+    pdf.figure(core.FIGS / "14_drivers_coefficients.png", "Figure 9. Drivers of elective waits and length of stay (standardised).", w=160)
 
-    pdf.add_page(); pdf.h1("4. Long-running disease burden")
+    pdf.add_page(); pdf.h1("5. Long-running disease burden")
     cvd = group_mean(p, "cardiovascular_prevalence_pct", "who_region", [2018, 2024])
     dia = group_mean(p, "diabetes_prevalence_pct", "who_region", [2018, 2024])
     can = group_mean(p, "cancer_incidence_per_100k", "income_group", [2018, 2024])
@@ -149,24 +236,28 @@ def all_countries_sections(pdf, c):
                          f"{dia.loc[r, 2024] - dia.loc[r, 2018]:+.2f}" for r in rows)
              + f". Recorded cancer incidence rose in high-income countries ({can.loc['High income', 2018]:.0f} to "
              f"{can.loc['High income', 2024]:.0f} per 100k) and fell in low-income countries ({can.loc['Low income', 2018]:.0f} "
-             f"to {can.loc['Low income', 2024]:.0f}); the gap mostly reflects diagnostic capacity, not lower risk.")
+             f"to {can.loc['Low income', 2024]:.0f}). \"Recorded\" means diagnosed and reported: the gap may reflect diagnostic "
+             "capacity and older populations, so it does not show that the true risk is lower in low-income countries.")
     pdf.figure(core.FIGS / "06_disease_trends.png", "Figure 10. Cardiovascular, diabetes and cancer trends.", w=170)
 
-    pdf.add_page(); pdf.h1("5. Capacity release, supplies and waste")
+    pdf.add_page(); pdf.h1("6. Capacity release, supplies and waste")
     ex = c.drop(["Japan", "South Korea", "China"])
     top = ex.sort_values("releasable_bed_days_per_1000_pop", ascending=False)
     pdf.para(f"Bringing above-median regions to their income-group median length of stay and readmission rate would release "
              f"{ex.releasable_bed_days_m.sum():.0f}M bed-days a year ({100 * ex.releasable_bed_days_m.sum() / ex.occupied_bed_days_m.sum():.1f}% "
              f"of occupied bed-days, excluding Japan, South Korea and China): room for ~{ex.extra_patients_k.sum() / 1e3:.0f}M more "
-             f"patients and up to ~{ex.hazardous_waste_t.sum() / 1e3:,.0f}k tonnes of hazardous waste avoided. Including those three "
+             f"patients. Including those three "
              f"countries the total is {c.releasable_bed_days_m.sum():.0f}M, but their long stays partly reflect long-term care. "
              "Largest opportunity per 1,000 people: " + ", ".join(top.index[:5]) + ".")
     pdf.figure(core.FIGS / "15_releasable_bed_days.png", "Figure 11. Releasable bed-days by country.", w=150)
-    pdf.para("Supplies: the dataset has no inventory data. Fewer bed-days means proportionally fewer consumables and less "
-             "clinical waste. The accompanying platform demonstrates supply monitoring (days of cover against lead time, "
+    pdf.para("Waste and environment: the dataset has no waste, energy or emissions records. Fewer bed-days may reduce clinical "
+             "waste, but we do not estimate a total. WHO reports average hazardous waste of up to 0.5 kg per hospital bed per "
+             "day in high-income countries and 0.2 kg in low-income countries, so one rate would not suit all 32 countries. "
+             "Boards should use local waste audits and emissions data.")
+    pdf.para("Supplies: the dataset has no inventory data. The accompanying platform demonstrates supply monitoring (days of cover against lead time, "
              "expiry risk) on SIMULATED stock linked to each region's bed-days; it is a method demonstration, not a finding.")
 
-    pdf.add_page(); pdf.h1("6. Recommendations")
+    pdf.add_page(); pdf.h1("7. Recommendations")
     for i, s in enumerate([
         "Release capacity before adding beds: target regions above their income-group median on length of stay and "
         "readmissions, starting with " + ", ".join(top.index[:3]) + ".",
@@ -205,7 +296,7 @@ def focus_sections(pdf, c):
     pdf.add_page(); pdf.h1("4. Capacity release, supplies and waste")
     pdf.para(f"{focus}: {c.loc[focus, 'releasable_bed_days_m']:.2f}M bed-days per year releasable by bringing above-median "
              f"regions to the income-group median on length of stay and readmissions (~{c.loc[focus, 'extra_patients_k']:,.0f}k extra "
-             f"patients; ~{c.loc[focus, 'hazardous_waste_t']:,.0f} t hazardous waste avoided).")
+             "patients).")
     pdf.figure(core.FIGS / "15_releasable_bed_days.png", "Figure 7. Releasable bed-days by country.", w=150)
     sup = core.supply_status(surge).query("country_name == @focus")
     pdf.para(f"Supply position (simulated inventory, demand scenario +{surge}%): {int((sup.status == 'Shortage').sum())} shortage lines, "
@@ -263,9 +354,22 @@ def build_pdf(all_scope: bool) -> bytes:
         "Drivers: region-year panel (1,484 rows); pooled OLS with year and income controls and within-region fixed effects, standard "
         "errors clustered by country; random forest with leave-countries-out cross-validation.",
         "Capacity release: occupied bed-days = beds per 1,000 x population x 365 x 85% occupancy (assumption). Benchmark = income-group "
-        "median length of stay and readmission. Hazardous waste factor 0.5 kg per bed-day (WHO 'Health-care waste' fact sheet, 2018; upper bound).",
-        "Disease burden: region values -> country mean -> WHO-region or income-group mean, 2018 vs 2024; crude rates, not "
-        "age-standardised.",
+        "median length of stay and readmission.",
+        "Waste: no total is estimated, because hazardous-waste rates differ by country income level (WHO, 'Health-care waste' fact "
+        "sheet, 24 October 2024) and the dataset has no waste records.",
+    ] + ([
+        "Respiratory illness: quarterly mean of country means. 'Returned' = first quarter after 2020 Q2 within the 2018-19 range "
+        "(highest minus lowest quarter) of the Pre-Pandemic mean (2018 Q1-2020 Q1).",
+        "Elective waits, 2019 vs 2021: change in each country's annual mean. 'Similar amount' = within 1 or 2 weeks of the median "
+        "change across 32 countries.",
+        "UK vs EU: UK mean against the equal-weight mean of the 10 EU countries in the dataset. Spending is USD per person, "
+        "annualised; whole-period figures average all 28 quarters, 2018-2024. Vacancies use the annual survey.",
+        "Burnout: mean of country means by survey year; change = 2024 minus 2022, UK against the mean of the other high-income "
+        "countries. Vacancy vs burnout: Pearson correlation and least-squares slope across all region-years, not averaged by "
+        "country; the second correlation subtracts each country's mean from both measures.",
+        "Disease burden: region values -> country mean -> WHO-region or income-group mean, 2018 vs 2024. Cardiovascular and cancer "
+        "rates are crude, not age-standardised; diabetes prevalence (ages 20 to 79) is age-adjusted.",
+    ] if all_scope else []) + [
         "Projections: linear trend on each region's last 8 quarters with an ~80% prediction band.",
         "Supplies: inventory, usage rates, lead times and shelf lives are SIMULATED to demonstrate the platform; usage scales with each "
         "region's occupied bed-days from the dataset.",
@@ -273,7 +377,7 @@ def build_pdf(all_scope: bool) -> bytes:
         pdf.para("- " + s, 8.5)
     pdf.h1("Caveats")
     for s in ["All figures are synthetic. Associations are not causes; with 32 countries, country-level tests have limited power.",
-              "Crude mortality, cardiovascular and cancer rates are not age-standardised; recorded cancer incidence reflects diagnostic capacity.",
+              "Crude mortality, cardiovascular and cancer rates are not age-standardised; recorded cancer incidence may reflect diagnostic capacity.",
               "Long stays in Japan, South Korea and China partly reflect long-term care in hospital beds, overstating their releasable bed-days.",
               "Supply alerts illustrate the method only until connected to real inventory systems."]:
         pdf.para("- " + s, 8.5)

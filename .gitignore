@@ -14,6 +14,9 @@ outputs/board_report_sample.pdf
 Thumbs.db
 .vscode/
 
+submission_details/
+submission/
+
 # Secrets (e.g. a future Anthropic API key for the assistant)
 .streamlit/secrets.toml
 .env

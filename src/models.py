@@ -44,8 +44,6 @@ RNG = 42
 # External / assumed factors for the waste lens. Each is an ASSUMPTION, not from the dataset.
 FACTORS = {
     "general_bed_occupancy": (0.85, "Assumed general & acute bed occupancy (common planning level); not in dataset"),
-    "hazardous_waste_kg_per_bed_day": (0.5, "WHO fact sheet 'Health-care waste' (2018): high-income countries generate on "
-                                            "average up to 0.5 kg hazardous waste per hospital bed per day"),
 }
 lines: list[str] = []
 
@@ -383,14 +381,13 @@ save(fig, "14_drivers_coefficients.png")
 # ================================================================ E. Waste & capacity lens
 out("## E. Waste and capacity lens (Post-Pandemic, 2023-2024)\n")
 occ, occ_src = FACTORS["general_bed_occupancy"]
-hw, hw_src = FACTORS["hazardous_waste_kg_per_bed_day"]
 out("Method (per region): occupied bed-days/yr = beds_per_1000 x population/1000 x 365 x occupancy. "
     "Peer benchmark = MEDIAN region in the same income group (conservative: only above-median regions have a gap, "
     "and they are brought to the middle, not the best). "
     "LOS gap share = max(0, LOS - benchmark LOS) / LOS; releasable bed-days = occupied bed-days x LOS gap share. "
     "Extra patients = releasable bed-days / benchmark LOS. Avoidable readmissions = max(0, readmission % - "
     "benchmark %) x admissions, where admissions = occupied bed-days / LOS; their bed-days = x LOS. "
-    "Hazardous waste avoided = releasable bed-days x waste factor.\n")
+    "No waste total is estimated: WHO hazardous-waste rates differ by country income level.\n")
 out("Assumptions (external, not from the dataset):")
 for k, (v, s) in FACTORS.items():
     out(f"- {k} = {v}: {s}")
@@ -408,23 +405,20 @@ w["avoidable_readmissions"] = ((w.readmission_30d_pct - w.readmit_bench).clip(lo
 w["releasable_bed_days_readmit"] = w.avoidable_readmissions * w.avg_length_of_stay_days
 w["releasable_bed_days"] = w.releasable_bed_days_los + w.releasable_bed_days_readmit
 w["extra_patients"] = w.releasable_bed_days / w.los_bench
-w["hazardous_waste_t_avoided"] = w.releasable_bed_days * hw / 1000
 
 wc = w.groupby(["country_name", "income_group"]).agg(
     occupied_bed_days_m=("occupied_bed_days", lambda s: s.sum() / 1e6),
     releasable_bed_days_m=("releasable_bed_days", lambda s: s.sum() / 1e6),
     extra_patients_k=("extra_patients", lambda s: s.sum() / 1e3),
-    avoidable_readmissions_k=("avoidable_readmissions", lambda s: s.sum() / 1e3),
-    hazardous_waste_t=("hazardous_waste_t_avoided", "sum")).reset_index()
+    avoidable_readmissions_k=("avoidable_readmissions", lambda s: s.sum() / 1e3)).reset_index()
 wc["releasable_pct"] = 100 * wc.releasable_bed_days_m / wc.occupied_bed_days_m
 pop_c = w.groupby("country_name").population_thousands.sum()
 wc["releasable_bed_days_per_1000_pop"] = wc.releasable_bed_days_m * 1e6 / (wc.country_name.map(pop_c) * 1e3) * 1000
 wc = wc.sort_values("releasable_bed_days_m", ascending=False)
-tot = wc[["occupied_bed_days_m", "releasable_bed_days_m", "extra_patients_k", "avoidable_readmissions_k", "hazardous_waste_t"]].sum()
+tot = wc[["occupied_bed_days_m", "releasable_bed_days_m", "extra_patients_k", "avoidable_readmissions_k"]].sum()
 out(f"All 32 countries, per year: {tot.releasable_bed_days_m:.0f}M of {tot.occupied_bed_days_m:.0f}M occupied bed-days "
     f"({100 * tot.releasable_bed_days_m / tot.occupied_bed_days_m:.1f}%) releasable -> capacity for ~{tot.extra_patients_k / 1e3:.1f}M "
-    f"more patients, {tot.avoidable_readmissions_k / 1e3:.1f}M avoidable readmissions, ~{tot.hazardous_waste_t / 1e3:.0f}k t "
-    "hazardous waste avoided (upper-bound factor).\n")
+    f"more patients, {tot.avoidable_readmissions_k / 1e3:.1f}M avoidable readmissions.\n")
 out("Top 12 countries by releasable bed-days (per year):\n")
 table(wc.head(12).set_index("country_name"), "{:.1f}")
 out("Top 12 by releasable bed-days per 1,000 population (size-neutral comparison):\n")
@@ -439,12 +433,10 @@ out(f"Concentration: {', '.join(LTC)} hold {sh:.0f}% of releasable bed-days (ver
     "which in reality partly reflect long-term care in hospital beds). Excluding them: "
     f"{ex.releasable_bed_days_m.sum():.0f}M of {ex.occupied_bed_days_m.sum():.0f}M bed-days "
     f"({100 * ex.releasable_bed_days_m.sum() / ex.occupied_bed_days_m.sum():.1f}%) -> ~{ex.extra_patients_k.sum() / 1e3:.1f}M "
-    f"more patients, {ex.avoidable_readmissions_k.sum() / 1e3:.2f}M avoidable readmissions, "
-    f"~{ex.hazardous_waste_t.sum() / 1e3:.0f}k t hazardous waste.\n")
+    f"more patients, {ex.avoidable_readmissions_k.sum() / 1e3:.2f}M avoidable readmissions.\n")
 uk_w = wc[wc.country_name == "United Kingdom"].iloc[0]
 out(f"United Kingdom: {uk_w.releasable_bed_days_m:.2f}M releasable bed-days/yr ({uk_w.releasable_pct:.1f}% of occupied), "
-    f"~{uk_w.extra_patients_k:.0f}k extra patients, {uk_w.avoidable_readmissions_k:.0f}k avoidable readmissions, "
-    f"~{uk_w.hazardous_waste_t:,.0f} t hazardous waste.\n")
+    f"~{uk_w.extra_patients_k:.0f}k extra patients, {uk_w.avoidable_readmissions_k:.0f}k avoidable readmissions.\n")
 
 fig, ax = plt.subplots(figsize=(9, 6))
 top = wc.head(15).iloc[::-1]
@@ -459,7 +451,7 @@ save(fig, "15_releasable_bed_days.png")
 region_scores = (rec[["system_id", "recovery_pct", "recovery_class", "archetype"] + rec_cols]
                  .merge(eff[["system_id", "dea_score", "outcome_score", "efficiency_residual", "staff_per_1000"]], on="system_id")
                  .merge(w[["system_id", "occupied_bed_days", "releasable_bed_days", "extra_patients",
-                           "avoidable_readmissions", "hazardous_waste_t_avoided"]], on="system_id"))
+                           "avoidable_readmissions"]], on="system_id"))
 region_scores.to_csv(PBI / "region_scores.csv", index=False)
 p[["perf_id", "system_id", "country_id", "date_id", "csi"]].to_csv(PBI / "csi_region_quarter.csv", index=False)
 (csi_phase.reset_index().merge(rec_c[["country_name", "recovery_pct", "recovery_class"]], on="country_name")

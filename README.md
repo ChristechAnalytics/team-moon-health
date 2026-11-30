@@ -43,4 +43,5 @@ Run `src/models.py` before the app. The app reads its outputs.
 
 ## Honesty notes
 - The supply inventory (stock, usage rates, lead times, shelf life) is **simulated**. It demonstrates how the platform would work once connected to real stock systems.
-- Two external assumptions are used: 85% general bed occupancy, and WHO's 0.5 kg of hazardous waste per bed-day (2018). Both are labelled wherever they are used.
+- One external assumption is used: 85% general bed occupancy. It is labelled wherever it is used.
+- No waste total is estimated. WHO hazardous-waste rates differ by country income level (Health-care waste fact sheet, 24 October 2024), and the dataset has no waste records.
