@@ -452,7 +452,7 @@ ax.barh(top.country_name, top.releasable_bed_days_m, color="#55A868")
 for i, (v, pct) in enumerate(zip(top.releasable_bed_days_m, top.releasable_pct)):
     ax.text(v, i, f" {pct:.0f}%", va="center", fontsize=7)
 ax.set_xlabel("Releasable bed-days per year (millions); label = % of occupied bed-days")
-ax.set_title("Capacity releasable by closing LOS and readmission gaps to best-quartile peers")
+ax.set_title("Capacity releasable by closing LOS and readmission gaps to the income-group median")
 save(fig, "15_releasable_bed_days.png")
 
 # ================================================================ exports for Power BI

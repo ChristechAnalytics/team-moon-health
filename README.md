@@ -38,7 +38,7 @@ Run `src/models.py` before the app. The app reads its outputs.
 | `app/pages/2_Recovery.py` | Who cleared the backlog; focus country vs EU and Nordics |
 | `app/pages/3_Efficiency_and_Drivers.py` | Outcomes per dollar and per staff member; driver models; what predicts recovery |
 | `app/pages/4_Resource_Planner.py` | What's short, what's needed and what to do first; demand-surge scenario; CSV export |
-| `app/pages/5_Board_Report.py` | One-click PDF board report |
+| `app/pages/5_Board_Report.py` | One-click PDF board report: all countries (submission edition) or one focus country |
 | `outputs/powerbi/` | Model scores for the Power BI dashboard |
 
 ## Honesty notes

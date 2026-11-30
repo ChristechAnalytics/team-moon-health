@@ -15,10 +15,21 @@ st.title("📄 Board Report")
 st.markdown("Generate a PDF report built from the live analysis: executive summary, findings with the numbers behind "
             "them, charts, a priority action list for the focus country, method notes and caveats.")
 
-c1, c2 = st.columns(2)
-include_priorities = c1.checkbox(f"Include {focus} priority action list", value=True)
-n_actions = c2.slider("Number of priority actions", 5, 30, 15)
-surge = st.slider("Demand scenario for supply section (bed-day surge %)", 0, 50, 0, 5)
+ALL_LABEL = "All countries (submission edition)"
+scope = st.radio("Report scope", [ALL_LABEL, f"Focus country: {focus}"], horizontal=True,
+                 help="All countries: the cross-system analytical report for the board, with the UK as the case study. "
+                      "Focus country: the same analysis written for the country chosen in the sidebar, plus its "
+                      "priority action list.")
+all_scope = scope == ALL_LABEL
+include_priorities, n_actions, surge = False, 15, 0
+if all_scope:
+    st.caption("Covers all 32 countries. The simulated supply figures and the priority action list are left out because "
+               "they rely on demo data; the supply method is described in one labelled paragraph.")
+else:
+    c1, c2 = st.columns(2)
+    include_priorities = c1.checkbox(f"Include {focus} priority action list", value=True)
+    n_actions = c2.slider("Number of priority actions", 5, 30, 15)
+    surge = st.slider("Demand scenario for supply section (bed-day surge %)", 0, 50, 0, 5)
 
 UNI = str.maketrans({"–": "-", "—": "-", "≥": ">=", "≤": "<=", "’": "'", "‘": "'", "“": '"', "”": '"', "×": "x",
                      "→": "->", "…": "...", "•": "-", "±": "+/-", "₂": "2"})
@@ -77,27 +88,101 @@ def priority_chart(df) -> bytes:
     return buf.getvalue()
 
 
-def build_pdf() -> bytes:
-    sc = core.load_scores(); c = sc["country"].set_index("country_name")
-    pdf = Report(); pdf.set_auto_page_break(True, 16); pdf.set_margins(15, 15, 15)
-    # cover / exec summary
-    pdf.add_page()
-    pdf.set_font("Helvetica", "B", 20); pdf.set_text_color(20, 60, 110)
-    pdf.multi_cell(0, 10, t("Healthcare Capacity, Supplies and Waste")); pdf.set_text_color(0)
-    pdf.set_font("Helvetica", "", 11)
-    pdf.multi_cell(0, 6, t(f"Evidence-led review for the regional health authority board  |  Focus: {focus}  |  "
-                           f"Generated {dt.date.today():%d %B %Y}  |  Team Moon"))
-    pdf.ln(2); pdf.set_fill_color(255, 243, 205); pdf.set_font("Helvetica", "I", 8.5)
-    pdf.multi_cell(0, 5, t("This report uses a synthetic dataset simulated for the 10Alytics training challenge. Figures "
-                           "do not describe any real country or organisation and must not be cited as real-world evidence."), fill=True)
-    pdf.ln(3)
-    pdf.h1("Executive summary")
-    for i, (title, text) in enumerate(core.headline_findings(), 1):
-        pdf.h2(f"{i}. {title}"); pdf.para(text)
-    pdf.set_fill_color(220, 237, 225); pdf.set_font("Helvetica", "B", 10)
-    pdf.multi_cell(0, 5.5, t("Headline recommendation: " + core.HEADLINE_RECOMMENDATION), fill=True); pdf.ln(2)
+def group_mean(df, metric, by, years):
+    """Region -> country mean -> equal-weight group mean (the convention used throughout)."""
+    d = df[df.year.isin(years)]
+    cm = d.groupby(["country_name", by, "year"])[metric].mean().reset_index()
+    return cm.groupby([by, "year"])[metric].mean().unstack()
 
-    # analysis
+
+def all_countries_sections(pdf, c):
+    p = core.perf_full()
+    phase = p.groupby(["country_id", "pandemic_phase"]).csi.mean().groupby("pandemic_phase").mean()
+    icu = p.groupby(["country_id", "pandemic_phase"]).icu_occupancy_pct.mean().groupby("pandemic_phase").mean()
+    most, least = c.sort_values("post_rank"), c.sort_values("post_rank", ascending=False)
+
+    pdf.add_page(); pdf.h1("1. Capacity strain across 32 systems")
+    pdf.para(f"The Capacity Strain Index (CSI) rose from {phase['Pre-Pandemic']:+.2f} before the pandemic to "
+             f"{phase['Acute Pandemic']:+.2f} in the acute phase and peaked at {phase['Recovery']:+.2f} during recovery; it is "
+             f"still {phase['Post-Pandemic']:+.2f} after the pandemic. Average ICU occupancy went from "
+             f"{icu['Pre-Pandemic']:.1f}% to {icu['Acute Pandemic']:.1f}%. Most strained after the pandemic: "
+             + ", ".join(f"{n} ({most.loc[n, 'Post-Pandemic']:+.2f})" for n in most.index[:5])
+             + ". Least strained: " + ", ".join(least.index[:5]) + ".")
+    pdf.figure(core.FIGS / "11_csi_heatmap.png", "Figure 1. Capacity Strain Index by country and phase.", w=150)
+    pdf.figure(core.FIGS / "01_icu_shock_by_country.png", "Figure 2. ICU occupancy, Pre-Pandemic vs Acute Pandemic, by country.", w=160)
+    pdf.figure(core.FIGS / "02_ed_and_respiratory_trend.png", "Figure 3. ED 4-hour performance and respiratory illness, country mean.")
+
+    pdf.add_page(); pdf.h1("2. Pandemic recovery: who cleared the backlog")
+    counts = c.recovery_class.value_counts()
+    nd = c.loc[core.NORDIC_DEU, "elective_recovery_pct"]
+    rec = c[c.recovery_class == "Recovered"].index.tolist()
+    not_rec = c[c.recovery_class == "Not recovered"].index.tolist()
+    pdf.para(f"Recovery class by country: {counts.get('Recovered', 0)} Recovered, {counts.get('Partial', 0)} Partial, "
+             f"{counts.get('Not recovered', 0)} Not recovered. Recovered: {', '.join(rec) or 'none'}. "
+             + (f"Not recovered: {', '.join(not_rec)}. " if not_rec else "")
+             + f"Case study, United Kingdom: {c.loc['United Kingdom', 'elective_recovery_pct']:.0f}% of its elective-wait "
+             f"shock recovered by 2024, against {nd.min():.0f}-{nd.max():.0f}% in the Nordics and Germany.")
+    pdf.figure(core.FIGS / "12_recovery_scatter.png", "Figure 4. Elective backlog shock vs recovery by region (UK circled).", w=150)
+    pdf.figure(core.FIGS / "03_elective_nordics_germany.png", "Figure 5. Elective waits from 2021, Nordics and Germany.", w=140)
+    pdf.figure(core.FIGS / "04_elective_uk_vs_eu.png", "Figure 6. Elective waits, UK vs EU average.", w=140)
+
+    pdf.add_page(); pdf.h1("3. Resource efficiency and drivers")
+    eff = c.sort_values("efficiency_residual", ascending=False)
+    frontier = c[c.dea_score >= 0.999].index.tolist()
+    pdf.para("Most efficient relative to spend and workforce (regression residual, 2023-24): "
+             + ", ".join(f"{n} ({eff.loc[n, 'efficiency_residual']:+.2f})" for n in eff.index[:5])
+             + ". Least efficient: " + ", ".join(eff.index[-5:][::-1]) + ". "
+             + (f"On the DEA efficient frontier in every region: {', '.join(frontier)}. " if frontier else "")
+             + "Length of stay is structural (beds per 1,000 is the dominant driver); elective waits follow "
+             "the pandemic timeline; workforce supply is the factor most associated with recovery.")
+    pdf.figure(core.FIGS / "13_efficiency_spend_vs_outcome.png", "Figure 7. Outcomes vs spending, Post-Pandemic.", w=160)
+    pdf.figure(core.FIGS / "14_drivers_coefficients.png", "Figure 8. Drivers of elective waits and length of stay (standardised).", w=160)
+    pdf.figure(core.FIGS / "05_vacancy_vs_burnout.png", "Figure 9. Vacancy rate vs burnout, all region-years.", w=130)
+
+    pdf.add_page(); pdf.h1("4. Long-running disease burden")
+    cvd = group_mean(p, "cardiovascular_prevalence_pct", "who_region", [2018, 2024])
+    dia = group_mean(p, "diabetes_prevalence_pct", "who_region", [2018, 2024])
+    can = group_mean(p, "cancer_incidence_per_100k", "income_group", [2018, 2024])
+    rows = sorted(cvd.index, key=lambda r: -(cvd.loc[r, 2024] - cvd.loc[r, 2018]))
+    pdf.para("Cardiovascular and diabetes prevalence rose in every WHO region between 2018 and 2024 (percentage points): "
+             + "; ".join(f"{r.replace(' Region', '')} CVD {cvd.loc[r, 2024] - cvd.loc[r, 2018]:+.2f}, diabetes "
+                         f"{dia.loc[r, 2024] - dia.loc[r, 2018]:+.2f}" for r in rows)
+             + f". Recorded cancer incidence rose in high-income countries ({can.loc['High income', 2018]:.0f} to "
+             f"{can.loc['High income', 2024]:.0f} per 100k) and fell in low-income countries ({can.loc['Low income', 2018]:.0f} "
+             f"to {can.loc['Low income', 2024]:.0f}); the gap mostly reflects diagnostic capacity, not lower risk.")
+    pdf.figure(core.FIGS / "06_disease_trends.png", "Figure 10. Cardiovascular, diabetes and cancer trends.", w=170)
+
+    pdf.add_page(); pdf.h1("5. Capacity release, supplies and waste")
+    ex = c.drop(["Japan", "South Korea", "China"])
+    top = ex.sort_values("releasable_bed_days_per_1000_pop", ascending=False)
+    pdf.para(f"Bringing above-median regions to their income-group median length of stay and readmission rate would release "
+             f"{ex.releasable_bed_days_m.sum():.0f}M bed-days a year ({100 * ex.releasable_bed_days_m.sum() / ex.occupied_bed_days_m.sum():.1f}% "
+             f"of occupied bed-days, excluding Japan, South Korea and China): room for ~{ex.extra_patients_k.sum() / 1e3:.0f}M more "
+             f"patients and up to ~{ex.hazardous_waste_t.sum() / 1e3:,.0f}k tonnes of hazardous waste avoided. Including those three "
+             f"countries the total is {c.releasable_bed_days_m.sum():.0f}M, but their long stays partly reflect long-term care. "
+             "Largest opportunity per 1,000 people: " + ", ".join(top.index[:5]) + ".")
+    pdf.figure(core.FIGS / "15_releasable_bed_days.png", "Figure 11. Releasable bed-days by country.", w=150)
+    pdf.para("Supplies: the dataset has no inventory data. Fewer bed-days means proportionally fewer consumables and less "
+             "clinical waste. The accompanying platform demonstrates supply monitoring (days of cover against lead time, "
+             "expiry risk) on SIMULATED stock linked to each region's bed-days; it is a method demonstration, not a finding.")
+
+    pdf.add_page(); pdf.h1("6. Recommendations")
+    for i, s in enumerate([
+        "Release capacity before adding beds: target regions above their income-group median on length of stay and "
+        "readmissions, starting with " + ", ".join(top.index[:3]) + ".",
+        "Put workforce first in elective recovery: systems with more doctors and nurses per 1,000 recovered more of their "
+        "backlog. The UK should make vacancy reduction the core of its backlog plan.",
+        "Keep watching emergency care: no region has recovered 90% of its ED 4-hour shock; use the CSI as a quarterly "
+        "early-warning measure.",
+        "Plan for rising chronic disease: cardiovascular and diabetes prevalence are rising in every WHO region; low-income "
+        "systems need diagnostic capacity so that cancer is detected, not just recorded.",
+        "Manage supplies on days of cover against lead time once real inventory feeds are connected, so shortages and "
+        "expiry waste are caught early.",
+    ], 1):
+        pdf.para(f"{i}. {s}")
+
+
+def focus_sections(pdf, c):
     pdf.add_page(); pdf.h1("1. Capacity strain")
     pdf.para(f"{focus} ranks #{int(c.loc[focus, 'post_rank'])} of 32 on Post-Pandemic strain (CSI {c.loc[focus, 'Post-Pandemic']:+.2f}; "
              f"peak phase: {c.loc[focus, 'peak_phase']}). The most strained systems today are "
@@ -138,6 +223,33 @@ def build_pdf() -> bytes:
             for _, r in needs.iterrows():
                 tbl.row([t(f"{r.priority} ({r.band})"), t(r.system_code), t(r.resource), t(r.gap), t(r.action)])
 
+
+def build_pdf(all_scope: bool) -> bytes:
+    sc = core.load_scores(); c = sc["country"].set_index("country_name")
+    pdf = Report(); pdf.set_auto_page_break(True, 16); pdf.set_margins(15, 15, 15)
+    # cover / exec summary
+    pdf.add_page()
+    pdf.set_font("Helvetica", "B", 20); pdf.set_text_color(20, 60, 110)
+    pdf.multi_cell(0, 10, t("Healthcare Capacity, Supplies and Waste")); pdf.set_text_color(0)
+    pdf.set_font("Helvetica", "", 11)
+    scope_txt = "Scope: all 32 countries (UK case study)" if all_scope else f"Focus: {focus}"
+    pdf.multi_cell(0, 6, t(f"Evidence-led review for the regional health authority board  |  {scope_txt}  |  "
+                           f"Generated {dt.date.today():%d %B %Y}  |  Team Moon"))
+    pdf.ln(2); pdf.set_fill_color(255, 243, 205); pdf.set_font("Helvetica", "I", 8.5)
+    pdf.multi_cell(0, 5, t("This report uses a synthetic dataset simulated for the 10Alytics training challenge. Figures "
+                           "do not describe any real country or organisation and must not be cited as real-world evidence."), fill=True)
+    pdf.ln(3)
+    pdf.h1("Executive summary")
+    for i, (title, text) in enumerate(core.headline_findings(), 1):
+        pdf.h2(f"{i}. {title}"); pdf.para(text)
+    pdf.set_fill_color(220, 237, 225); pdf.set_font("Helvetica", "B", 10)
+    pdf.multi_cell(0, 5.5, t("Headline recommendation: " + core.HEADLINE_RECOMMENDATION), fill=True); pdf.ln(2)
+
+    if all_scope:
+        all_countries_sections(pdf, c)
+    else:
+        focus_sections(pdf, c)
+
     pdf.add_page(); pdf.h1("Method notes")
     for s in [
         "Aggregation: region values -> country mean (equal region weight) -> group mean (equal country weight).",
@@ -152,6 +264,8 @@ def build_pdf() -> bytes:
         "errors clustered by country; random forest with leave-countries-out cross-validation.",
         "Capacity release: occupied bed-days = beds per 1,000 x population x 365 x 85% occupancy (assumption). Benchmark = income-group "
         "median length of stay and readmission. Hazardous waste factor 0.5 kg per bed-day (WHO 'Health-care waste' fact sheet, 2018; upper bound).",
+        "Disease burden: region values -> country mean -> WHO-region or income-group mean, 2018 vs 2024; crude rates, not "
+        "age-standardised.",
         "Projections: linear trend on each region's last 8 quarters with an ~80% prediction band.",
         "Supplies: inventory, usage rates, lead times and shelf lives are SIMULATED to demonstrate the platform; usage scales with each "
         "region's occupied bed-days from the dataset.",
@@ -168,10 +282,10 @@ def build_pdf() -> bytes:
 
 if st.button("Generate report", type="primary"):
     with st.spinner("Building PDF..."):
-        st.session_state.report_pdf = build_pdf()
-        st.session_state.report_focus = focus
+        st.session_state.report_pdf = build_pdf(all_scope)
+        st.session_state.report_name = "all_countries" if all_scope else focus.replace(" ", "_")
 if "report_pdf" in st.session_state:
     st.success(f"Report ready ({len(st.session_state.report_pdf) / 1024:,.0f} KB).")
     st.download_button("⬇️ Download PDF", st.session_state.report_pdf,
-                       file_name=f"board_report_{st.session_state.report_focus.replace(' ', '_')}.pdf", mime="application/pdf")
+                       file_name=f"board_report_{st.session_state.report_name}.pdf", mime="application/pdf")
 core.footer()
