@@ -327,7 +327,7 @@ def headline_findings() -> list[tuple[str, str]]:
          f"{cls['Partial']} Partial (50-90%) and {cls['Not recovered']} Not recovered (under 50%). "
          f"Share of the shock recovered: UK {uk_rec:.0f}%, Nordics + Germany {nd.min():.0f}-{nd.max():.0f}%, "
          f"all other countries {others.min():.0f}-{others.max():.0f}%. UK waits are {uk24:.1f} weeks vs an EU average of {eu24:.1f}."),
-        ("Workforce capacity separates the systems that recovered",
+        ("Better-staffed systems tended to recover more",
          f"Countries with more doctors + nurses per 1,000 recovered more of their backlog (Spearman rho = {rho:.2f}, n = 32). "
          f"UK vacancy rate 2024: {uk_v:.1f}% vs EU {eu_v:.1f}%. Association, not proven cause."),
         ("Length of stay and readmissions lock up capacity",
