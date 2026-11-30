@@ -302,6 +302,7 @@ def headline_findings() -> list[tuple[str, str]]:
     p, w, sc = perf_full(), workforce_full(), load_scores()
     c = sc["country"].set_index("country_name")
     phase = p.groupby(["country_id", "pandemic_phase"]).csi.mean().groupby("pandemic_phase").mean()
+    cls = c.recovery_class.value_counts()
     uk_rec = c.loc["United Kingdom", "elective_recovery_pct"]
     nd = c.loc[NORDIC_DEU, "elective_recovery_pct"]
     others = c.drop(["United Kingdom"] + NORDIC_DEU).elective_recovery_pct
@@ -321,8 +322,10 @@ def headline_findings() -> list[tuple[str, str]]:
          f"Capacity Strain Index (all countries): Pre-Pandemic {phase['Pre-Pandemic']:+.2f}, Acute {phase['Acute Pandemic']:+.2f}, "
          f"Recovery {phase['Recovery']:+.2f}, Post-Pandemic {phase['Post-Pandemic']:+.2f}. ED 4-hour performance bottomed at "
          f"{ed.min():.1f}% in {ed.idxmin()} and no region has recovered 90% of its ED shock."),
-        ("The UK is the only system that has not cleared its elective backlog",
-         f"Share of the elective-wait shock recovered by 2024: UK {uk_rec:.0f}%, Nordics + Germany {nd.min():.0f}-{nd.max():.0f}%, "
+        ("The UK is the only country classed as Not recovered on elective waits",
+         f"By 2024, {cls['Recovered']} countries were Recovered (at least 90% of the elective-wait shock reversed), "
+         f"{cls['Partial']} Partial (50-90%) and {cls['Not recovered']} Not recovered (under 50%). "
+         f"Share of the shock recovered: UK {uk_rec:.0f}%, Nordics + Germany {nd.min():.0f}-{nd.max():.0f}%, "
          f"all other countries {others.min():.0f}-{others.max():.0f}%. UK waits are {uk24:.1f} weeks vs an EU average of {eu24:.1f}."),
         ("Workforce capacity separates the systems that recovered",
          f"Countries with more doctors + nurses per 1,000 recovered more of their backlog (Spearman rho = {rho:.2f}, n = 32). "
